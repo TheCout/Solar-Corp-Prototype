@@ -4,8 +4,9 @@
 #include <stdio.h>
 #include <assert.h>
 #include "my_units.h"
-#include "general_math/math_types.h"
+#include "orbit/orbit_renderer.h"
 #include "orbit/orbital_mechanics.h"
+#include "general_math/math_types.h"
 #include "camera/camera.h"
 #include "planet/planet_generator.h"
 
@@ -95,28 +96,28 @@ int main() {
     planet_generator planets_generators[7] = {};
 
     planets_orbits[0] = (orbit) { // Mercury
-        .argument_of_periapsis = 77,
+        .argument_of_periapsis = 0,
         .eccentricity = 0.2056,
         .semi_major_axis = 0.38709893 * 1.496e+11,
         .period = 0.2,
         .clockwise = 0,
     };
     planets_orbits[1] = (orbit) { // Venus
-        .argument_of_periapsis = 131,
+        .argument_of_periapsis = 0,
         .eccentricity = 0.006,
         .semi_major_axis = 0.723332 * 1.496e+11,
         .period = 0.6,
         .clockwise = 0,
     };
     planets_orbits[2] = (orbit) { // Earth
-        .argument_of_periapsis = 102,
+        .argument_of_periapsis = 0,
         .eccentricity = 0.0167,
         .semi_major_axis = 1.00000011 * 1.496e+11,
         .period = 1,
         .clockwise = 0,
     };
     planets_orbits[3] = (orbit) { // Mars
-        .argument_of_periapsis = 336,
+        .argument_of_periapsis = 0,
         .eccentricity = 0.0934,
         .semi_major_axis = 1.52366231 * 1.496e+11,
         .period = 1.9,
@@ -187,9 +188,10 @@ int main() {
     vec2d launch_pad_origin;
     planet_generate_launchpad(planets_generators[2], HALF_PI, launch_pad_vertices, &launch_pad_origin);
 
-    TraceLog(LOG_INFO, "Hello world!\n");
-
     InitWindow(DEFAULT_WIN_WIDTH, DEFAULT_WIN_HEIGHT, "SolarCorp 2.0");
+    float resolution[2] = { screen_width, screen_height };
+    orbit_load_renderer_shader("./shaders/extrude.vs", "./shaders/extrude.fs", resolution, 0.1f);
+
     int debug_mode = 0;
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
@@ -247,14 +249,25 @@ int main() {
         BeginDrawing();
         ClearBackground(BLACK);
 
+        double angle2, angle3;
+        camera_angular_aperture_from_point(
+            &my_camera,
+            vec2d_negative(my_camera.transform.world_position),
+            &angle2, &angle3);
+        orbit_render(&planets_orbits[2], &my_camera, angle2, angle3, 10);
+
         double enlarge_zoom = screen_width / my_camera.width;
+        DrawCircle(
+            (int)(half_screen_width - my_camera.transform.world_position.x * enlarge_zoom),
+            (int)(half_screen_height + my_camera.transform.world_position.y * enlarge_zoom),
+            15,
+            YELLOW);
+
+        double angle0, angle1;
         for (int i = 0; i < 4; i++) {
             // Check for each planet if its visible in the camera
-            if (camera_circle_to_circle_collision(my_camera, planets_positions[i], planets_generators[i].radius1)) {
-                DrawText("VISIBLE", 200, 300, 200, MAGENTA);
-
-                double angle0, angle1;
-                if (camera_is_point_in_view(my_camera, planets_positions[i])) {
+            if (camera_circle_to_circle_collision(&my_camera, planets_positions[i], planets_generators[i].radius1)) {
+                if (camera_is_point_in_view(&my_camera, planets_positions[i])) {
                     angle0 = 0;
                     angle1 = TWO_PI;
                     lod = MAX(lod, 2);
@@ -263,7 +276,7 @@ int main() {
                         .x = planets_positions[i].x - my_camera.transform.world_position.x,
                         .y = planets_positions[i].y - my_camera.transform.world_position.y
                     };
-                    camera_angular_aperture_from_point(my_camera, relative_pos, &angle0, &angle1);
+                    camera_angular_aperture_from_point(&my_camera, relative_pos, &angle0, &angle1);
                 }
 
                 vec2d vertices[200];
@@ -291,7 +304,7 @@ int main() {
                 DrawCircle(
                     (int)(half_screen_width + (planets_positions[i].x - my_camera.transform.world_position.x) * enlarge_zoom),
                     (int)(half_screen_height - (planets_positions[i].y - my_camera.transform.world_position.y) * enlarge_zoom),
-                    50,
+                    10,
                     RED);
             }
         }
@@ -315,12 +328,14 @@ int main() {
                 my_camera.width, my_camera.height);
             DrawText(text, 10, 115, 20, RED);
 
-            sprintf(text, "Enlarge zoom: %f", enlarge_zoom);
+            sprintf(text, "Angle 2: %f, angle 3: %f", angle2, angle3);
             DrawText(text, 10, 135, 20, RED);
         }
 
         EndDrawing();
     }
     CloseWindow();
+
+    orbit_unload_renderer_shader();
     return 0;
 }

@@ -36,13 +36,13 @@ void camera_update_dimensions(struct game_camera* my_cam, int screen_width, int 
 }
 
 void camera_angular_aperture_from_point(
-    struct game_camera my_cam,
+    const struct game_camera* my_cam,
     vec2d pos,
     double* angle0out,
     double* angle1out) {
 
-    double hw = my_cam.width / 2;
-    double hh = my_cam.height / 2;
+    double hw = my_cam->width / 2;
+    double hh = my_cam->height / 2;
 
     double left_x = -pos.x - hw;
     double top_y = -pos.y - hh;
@@ -105,26 +105,26 @@ void camera_angular_aperture_from_point(
 }
 
 int camera_is_point_in_view(
-    struct game_camera my_cam,
+    const struct game_camera* my_cam,
     vec2d circle_world_pos) {
 
-    double cl = my_cam.transform.world_position.x - my_cam.width;
-    double cr = my_cam.transform.world_position.x + my_cam.width;
-    double ct = my_cam.transform.world_position.y - my_cam.height;
-    double cb = my_cam.transform.world_position.y + my_cam.height;
+    double cl = my_cam->transform.world_position.x - my_cam->width;
+    double cr = my_cam->transform.world_position.x + my_cam->width;
+    double ct = my_cam->transform.world_position.y - my_cam->height;
+    double cb = my_cam->transform.world_position.y + my_cam->height;
 
     return circle_world_pos.x >= cl && circle_world_pos.x <= cr &&
            circle_world_pos.y >= ct && circle_world_pos.y <= cb;
 }
 
 int camera_circle_to_circle_collision(
-    struct game_camera my_cam,
+    const struct game_camera* my_cam,
     vec2d circle_world_pos,
     double circle_radius) {
 
-    vec2d my_pos = my_cam.transform.world_position;
-    float hw = my_cam.width / 2.f;
-    float hh = my_cam.height / 2.f;
+    vec2d my_pos = my_cam->transform.world_position;
+    float hw = my_cam->width / 2.f;
+    float hh = my_cam->height / 2.f;
     float dx = my_pos.x - circle_world_pos.x;
     float dy = my_pos.y - circle_world_pos.y;
     float distance_sqr = (dx * dx) + (dy * dy);
