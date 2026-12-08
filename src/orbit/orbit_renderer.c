@@ -1,79 +1,165 @@
 #include "orbit_renderer.h"
 #include "raylib.h"
 #include <rlgl.h>
+#include <stdlib.h>
+
+typedef struct s_segment {
+    Vector2 prev;
+    Vector2 curr;
+    Vector2 next;
+} segment;
+
+static inline void print_segment(const segment* seg) {
+    TraceLog(LOG_INFO, "{\n\tPrev: {%.4f, %.4f}\n\tCurr: {%.4f, %.4f}\n\tNext: {%.4f, %.4f}\n}",
+        seg->prev.x, seg->prev.y, seg->curr.x, seg->curr.y, seg->next.x, seg->next.y);
+}
 
 Shader shader;
 int loc_resolution;
 int loc_thickness;
 
-static float _resolution[2];
+static int generate_segments(Vector2* points, int point_count, segment** out_segments) {
+    int segment_count = point_count * 2;
+    segment* segments = (segment*)malloc(sizeof(segment) * segment_count);
+
+    if (segments == NULL) {
+        TraceLog(LOG_ERROR, "Could not allocate memory\n");
+        return -1;
+    }
+
+    for (int i = 0; i < point_count; i++) {
+        Vector2 curr = points[i];
+        Vector2 prev = (i == 0)
+            ? (Vector2) {
+                2.0f * curr.x - points[1].x,
+                2.0f * curr.y - points[1].y
+            }
+            : points[i - 1];
+        Vector2 next = (i == point_count - 1)
+            ? (Vector2) {
+                2.0f * curr.x - points[point_count - 2].x,
+                2.0f * curr.y - points[point_count - 2].y
+            }
+            : points[i + 1];
+
+        segments[i * 2] = (segment) {
+            .curr = curr,
+            .next = next,
+            .prev = prev
+        };
+        segments[i * 2 + 1] = (segment) {
+            .curr = curr,
+            .next = next,
+            .prev = prev
+        };
+    }
+    *out_segments = segments;
+    return segment_count;
+}
 
 static void draw_points(Vector2* points, int point_count, Color color) {
     if (point_count < 2) return;
 
-    float hw = _resolution[0] * 0.5f;
-    float hh = _resolution[1] * 0.5f;
+    float res[2] = { (float)GetScreenWidth(), (float)GetScreenHeight() };
+    float hw = res[0] * 0.5f;
+    float hh = res[1] * 0.5f;
 
     for (int i = 0; i < point_count - 1; i++) {
         Vector2 start = {
-            hw + _resolution[0] * points[i].x,
-            hh - _resolution[1] * points[i].y
+            hw + res[0] * points[i].x,
+            hh - res[1] * points[i].y
         };
         Vector2 end = {
-            hw + _resolution[0] * points[i + 1].x,
-            hh - _resolution[1] * points[i + 1].y
+            hw + res[0] * points[i + 1].x,
+            hh - res[1] * points[i + 1].y
         };
         DrawLineEx(start, end, 2.0f, color);
     }
 }
 
-static void extrude_points_render(Vector2* points, int point_count, float thickness, Color color, bool closed_loop) {
-    if (point_count < 2) return;
+static void test_render(Color color, float size) {
+    BeginShaderMode(shader);
+    rlBegin(RL_TRIANGLES);
+    rlColor4ub(color.r, color.g, color.b, color.a);
+    float hsize = size * 0.5f;
 
-    float res[2] = { (float)GetScreenWidth(), (float)GetScreenHeight() };
-    SetShaderValue(shader, loc_resolution, res, SHADER_UNIFORM_VEC2);
-    SetShaderValue(shader, loc_thickness, &thickness, SHADER_UNIFORM_FLOAT);
+    // BOTTOM LEFT
+    rlNormal3f(-0.71f, 0.71f, 1.0f);
+    rlTexCoord2f(0.0f, 1.0f);
+    rlVertex3f(-hsize, -hsize, 0.0f);
+
+    // TOP RIGHT
+    rlNormal3f(0.71f, -0.71f, 1.0f);
+    rlTexCoord2f(1.0f, 0.0f);
+    rlVertex3f(hsize, hsize, 0.0f);
+
+    // TOP LEFT
+    rlNormal3f(-0.71f, -0.71f, 1.0f);
+    rlTexCoord2f(0.0f, 0.0f);
+    rlVertex3f(-hsize, hsize, 0.0f);
+
+
+    // BOTTOM LEFT
+    rlNormal3f(-0.71f, 0.71f, -1.0f);
+    rlTexCoord2f(0.0f, 1.0f);
+    rlVertex3f(-hsize, -hsize, 0.0f);
+
+    // TOP RIGHT
+    rlNormal3f(0.71f, -0.71f, -1.0f);
+    rlTexCoord2f(1.0f, 0.0f);
+    rlVertex3f(hsize, hsize, 0.0f);
+
+    // BOTTOM RIGHT
+    rlNormal3f(0.71f, 0.71f, -1.0f);
+    rlTexCoord2f(1.0f, 1.0f);
+    rlVertex3f(hsize, -hsize, 0.0f);
+
+    rlEnd();
+    EndShaderMode();
+}
+
+static void draw_segments(
+    segment* segments,
+    int point_count,
+    Color color,
+    bool closed_loop) {
+
+    if (segments == NULL || point_count < 2) return;
 
     BeginShaderMode(shader);
-    rlBegin(RL_QUADS);
-    rlColor4ub(color.r, color.g, color.b, color.a);
+    rlBegin(RL_TRIANGLES);
 
-    // If closedLoop is true (e.g. full ellipse), emitpoint_count+ 1 vertices to seal the seam
-    size_t count = closed_loop ? point_count + 1 : point_count;
+    for (size_t i = 0; i < point_count - 1; i++) {
+        segment l0 = segments[i * 2 + 0];
+        segment r0 = segments[i * 2 + 1];
+        segment l1 = segments[(i + 1) * 2 + 0];
+        segment r1 = segments[(i + 1) * 2 + 1];
 
-    for (size_t i = 0; i < count; i++) {
-        // Indices for segment start (A) and segment end (B)
-        size_t idxA = i;
-        size_t idxB = (i + 1) % point_count;
+        // Triangle 1
+        rlColor4f(l0.prev.x, l0.prev.y, 0.0f, 0.0);
+        rlTexCoord2f(l0.next.x, l0.next.y);
+        rlVertex3f(l0.curr.x, l0.curr.y, 0.0f);
 
-        size_t idxPrevA = (idxA == 0) ? (closed_loop ? point_count - 1 : 0) : idxA - 1;
-        size_t idxNextB = (idxB ==point_count - 1) ? (closed_loop ? 0 :point_count - 1) : idxB + 1;
+        rlColor4f(r0.prev.x, r0.prev.y, 1.0f, 0.0);
+        rlTexCoord2f(r0.next.x, r0.next.y);
+        rlVertex3f(r0.curr.x, r0.curr.y, 0.0f);
 
-        Vector2 pA     = points[idxA];
-        Vector2 pB     = points[idxB];
-        Vector2 pPrevA = points[idxPrevA];
-        Vector2 pNextB = points[idxNextB];
+        rlColor4f(l1.prev.x, l1.prev.y, 0.0f, 0.0);
+        rlTexCoord2f(l1.next.x, l1.next.y);
+        rlVertex3f(l1.curr.x, l1.curr.y, 0.0f);
 
-        // Emit 4 vertices forming one quad segment (Counter-Clockwise)
-        // Start Left (side = -1.0f)
-        rlNormal3f(pPrevA.x, pPrevA.y, -1.0f);
-        rlTexCoord2f(pB.x, pB.y);
-        rlVertex3f(pA.x, pA.y, 0.0f);
+        // Triangle 2
+        rlColor4f(l1.prev.x, l1.prev.y, 0.0f, 0.0);
+        rlTexCoord2f(l1.next.x, l1.next.y);
+        rlVertex3f(l1.curr.x, l1.curr.y, 0.0f);
 
-        // Start Right (side = +1.0f)
-        rlNormal3f(pPrevA.x, pPrevA.y, +1.0f);
-        rlTexCoord2f(pB.x, pB.y);
-        rlVertex3f(pA.x, pA.y, 0.0f);
+        rlColor4f(r0.prev.x, r0.prev.y, 1.0f, 0.0);
+        rlTexCoord2f(r0.next.x, r0.next.y);
+        rlVertex3f(r0.curr.x, r0.curr.y, 0.0f);
 
-        // End Right (side = +1.0f)
-        rlNormal3f(pA.x, pA.y, +1.0f);
-        rlTexCoord2f(pNextB.x, pNextB.y);
-        rlVertex3f(pB.x, pB.y, 0.0f);
-
-        // End Left (side = -1.0f)
-        rlNormal3f(pA.x, pA.y, -1.0f);
-        rlTexCoord2f(pNextB.x, pNextB.y);
-        rlVertex3f(pB.x, pB.y, 0.0f);
+        rlColor4f(r1.prev.x, r1.prev.y, 1.0f, 0.0);
+        rlTexCoord2f(r1.next.x, r1.next.y);
+        rlVertex3f(r1.curr.x, r1.curr.y, 0.0f);
     }
 
     rlEnd();
@@ -85,13 +171,11 @@ void orbit_load_renderer_shader(
     const char* fs_path,
     float resolution[2],
     float thickness) {
-     shader = LoadShader(vs_path, fs_path);
-     loc_resolution = GetShaderLocation(shader, "resolution");
-     loc_thickness  = GetShaderLocation(shader, "thickness");
-     SetShaderValue(shader, loc_resolution, resolution, SHADER_UNIFORM_VEC2);
-     SetShaderValue(shader, loc_thickness, &thickness, SHADER_UNIFORM_FLOAT);
-     _resolution[0] = resolution[0];
-     _resolution[1] = resolution[1];
+    shader = LoadShader(vs_path, fs_path);
+    loc_resolution = GetShaderLocation(shader, "resolution");
+    loc_thickness  = GetShaderLocation(shader, "thickness");
+    SetShaderValue(shader, loc_resolution, resolution, SHADER_UNIFORM_VEC2);
+    SetShaderValue(shader, loc_thickness, &thickness, SHADER_UNIFORM_FLOAT);
 }
 
 void orbit_unload_renderer_shader() {
@@ -130,16 +214,30 @@ void orbit_render(
 
     if (IsKeyPressed(KEY_F4)) {
         TraceLog(LOG_INFO, "Print orbit vertices");
+        TraceLog(LOG_INFO, "CAM SIZE: (%f, %f)", camera->width, camera->height);
     }
     for (int i = 0; i < point_count; i++) {
-        points[i].x = (double_precision_points[i].x - camera->transform.world_position.x) / camera->width;
-        points[i].y = (double_precision_points[i].y - camera->transform.world_position.y) / camera->height;
+        points[i].x = 2.f * (double_precision_points[i].x - camera->transform.world_position.x) / camera->width;
+        points[i].y = 2.f * (double_precision_points[i].y - camera->transform.world_position.y) / camera->height;
 
         if (IsKeyPressed(KEY_F4)) {
-            TraceLog(LOG_INFO, "%i Pos: {%.6f, %.6f}", i, double_precision_points[i].x, double_precision_points[i].y);
+            TraceLog(LOG_INFO, "%i Pos: {%.6f, %.6f}", i, points[i].x, points[i].y);
         }
     }
 
-    draw_points(points, point_count, MAGENTA);
-    //extrude_points_render(points, point_count, 2.0f, RAYWHITE, false);
+    segment* segments = NULL;
+    int segment_count = generate_segments(points, point_count, &segments);
+    draw_segments(segments, point_count, MAGENTA, 0);
+
+    if (IsKeyPressed(KEY_F4)) {
+        for (int i = 0; i < segment_count; i++) {
+            TraceLog(LOG_INFO, "Segment %i:", i);
+            print_segment(&segments[i]);
+        }
+    }
+
+    if (segments != NULL) {
+        free(segments);
+        segments = NULL;
+    }
 }

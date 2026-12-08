@@ -8,7 +8,7 @@ uniform float thickness;
 out vec4 finalColor;
 
 void main() {
-    finalColor = vec4(1.0, 1.0, 1.0, 1.0);
+    finalColor = fragColor;
     /*float halfWidth = (thickness * 0.5) + 1.0;
     float distFromCenter = abs(vSide) * halfWidth;
 

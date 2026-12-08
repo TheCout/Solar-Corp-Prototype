@@ -190,7 +190,8 @@ int main() {
 
     InitWindow(DEFAULT_WIN_WIDTH, DEFAULT_WIN_HEIGHT, "SolarCorp 2.0");
     float resolution[2] = { screen_width, screen_height };
-    orbit_load_renderer_shader("./shaders/extrude.vs", "./shaders/extrude.fs", resolution, 0.1f);
+    orbit_load_renderer_shader("./shaders/extrude.vs", "./shaders/extrude.fs", resolution, 2.0f);
+    rlDisableBackfaceCulling();
 
     int debug_mode = 0;
     while (!WindowShouldClose()) {
@@ -250,11 +251,15 @@ int main() {
         ClearBackground(BLACK);
 
         double angle2, angle3;
-        camera_angular_aperture_from_point(
-            &my_camera,
-            vec2d_negative(my_camera.transform.world_position),
-            &angle2, &angle3);
-        orbit_render(&planets_orbits[2], &my_camera, angle2, angle3, 10);
+        if (camera_is_point_in_view(&my_camera, VEC2D_ZERO)) {
+            angle2 = 0.0;
+            angle3 = TWO_PI;
+        } else {
+            camera_angular_aperture_from_point(
+                &my_camera, vec2d_negative(my_camera.transform.world_position), &angle2, &angle3);
+        }
+
+        orbit_render(&planets_orbits[0], &my_camera, angle2, angle3, 100);
 
         double enlarge_zoom = screen_width / my_camera.width;
         DrawCircle(

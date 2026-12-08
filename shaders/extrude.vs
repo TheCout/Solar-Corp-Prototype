@@ -1,65 +1,57 @@
 #version 330
 
-// Repurposed standard rlgl attributes:
-in vec3 vertexPosition;   // xy = current point P_i (camera-relative)
-in vec3 vertexNormal;     // xy = previous point P_{i-1}, z = side (-1.0 or +1.0)
-in vec2 vertexTexCoord;   // xy = next point P_{i+1}
+in vec3 vertexPosition;   // xy = curr in NDC [-1, 1]
+in vec2 vertexTexCoord;   // xy = next in NDC [-1, 1]
+in vec4 vertexColor;      // from rlColor4ub
 
-uniform mat4 mvp;
-uniform vec2 resolution;  // Screen width & height in pixels
-uniform float thickness;  // Desired line width in screen pixels
+uniform vec2 resolution;  // screen width & height in pixels
+uniform float thickness;  // thickness in pixels (e.g., 6.0)
+
+//const vec2 resolution = vec2(1200, 800);
+//const float thickness = 2.0f;
 
 out float vSide;
-
-vec2 toScreen(vec2 worldPos) {
-    vec4 clip = mvp * vec4(worldPos, 0.0, 1.0);
-    return ((clip.xy / clip.w) * 0.5 + 0.5) * resolution;
-}
+out vec4 fragColor;
 
 void main() {
-    vec2 pCurr = vertexPosition.xy;
-    vec2 pPrev = vertexNormal.xy;
-    vec2 pNext = vertexTexCoord.xy;
-    float side = vertexNormal.z;
-    vSide = side;
+    // Can't pass negative numbers through rlColor4f, so gotta remap [0.0, 1.0] to [-1.0, 1.0] through this line
+    vSide = vertexColor.z * 2.0 - 1.0;
+    fragColor = vec4(1.0, 0.0, 1.0, 1.0);
 
-    //  Project current, previous, and next points into screen pixels
-    vec4 clipCurr = mvp * vec4(pCurr, 0.0, 1.0);
-    vec2 sCurr = ((clipCurr.xy / clipCurr.w) * 0.5 + 0.5) * resolution;
-    vec2 sPrev = toScreen(pPrev);
-    vec2 sNext = toScreen(pNext);
+    // Fallback to 16:9 and 6px if uniforms aren't set yet
+    vec2 res = (resolution.x > 0.0 && resolution.y > 0.0) ? resolution : vec2(1280.0, 720.0);
+    float thickPx = (thickness > 0.0) ? thickness : 6.0;
 
-    // Compute incoming and outgoing screen-space unit tangents
-    vec2 dirA = sCurr - sPrev;
-    vec2 dirB = sNext - sCurr;
+    // Convert NDC [-1, 1] -> Screen Pixels so angles & thickness aren't squished by aspect ratio
+    vec2 sPrev = (vertexColor.xy * 0.5 + 0.5) * res;
+    vec2 sCurr = (vertexPosition.xy * 0.5 + 0.5) * res;
+    vec2 sNext = (vertexTexCoord.xy * 0.5 + 0.5) * res;
 
-    float lenA = length(dirA);
-    float lenB = length(dirB);
+    // Segment directions in pixel space
+    vec2 dA = sCurr - sPrev;
+    vec2 dB = sNext - sCurr;
 
-    // Handle endpoints where pPrev == pCurr or pNext == pCurr
-    vec2 tanA = (lenA > 0.0001) ? (dirA / lenA) : normalize(dirB);
-    vec2 tanB = (lenB > 0.0001) ? (dirB / lenB) : tanA;
+    float lenA = length(dA);
+    float lenB = length(dB);
 
-    // Compute miter normal (bisector of normals) and miter length
-    vec2 normA = vec2(-tanA.y, tanA.x);
-    vec2 normB = vec2(-tanB.y, tanB.x);
-    vec2 miter = normA + normB;
-    float miterLen = length(miter);
+    vec2 normalized_db = normalize(dB);
+    vec2 tangent = vec2(-normalized_db.y, normalized_db.x);
 
-    vec2 normal = (miterLen > 0.0001) ? (miter / miterLen) : normB;
+    // Safe unit tangents (avoids NaN if endpoints have prev == curr or next == curr)
+    /*vec2 tanB = (lenB > 1e-4) ? (dB / lenB) : vec2(0.0, 1.0);
+    vec2 tanA = (lenA > 1e-4) ? (dA / lenA) : tanB;
+    if (lenB <= 1e-4) tanB = tanA;
 
-    // Project onto normB to keep ribbon thickness constant across bends
-    // Clamp miter scale to prevent spikes on extreme hairpin turns
-    float scale = 1.0 / max(dot(normal, normB), 0.25);
-    scale = min(scale, 3.0);
+    // Miter normal in pixel space
+    vec2 tangent = tanA + tanB;
+    tangent = (length(tangent) > 1e-4) ? normalize(tangent) : tanB;
 
-    // Offset in screen pixels (add 1.0px padding for anti-aliasing feather)
-    float halfWidth = (thickness * 0.5) + 1.0;
-    vec2 pixelOffset = normal * side * halfWidth * scale;
+    vec2 miter = vec2(-tangent.y, tangent.x);
+    vec2 normB = vec2(-tanB.y, tanB.x);*/
 
-    // Convert screen pixel offset back to Clip Space
-    vec2 ndcOffset = (pixelOffset / resolution) * 2.0;
-    clipCurr.xy += ndcOffset * clipCurr.w;
+    // Offset in pixels, then convert pixel delta back to NDC delta
+    vec2 pixelOffset = /*miter*/tangent * (thickPx * vSide);
+    vec2 ndcOffset = 2.0 * pixelOffset / res;
 
-    gl_Position = clipCurr;
+    gl_Position = vec4(vertexPosition.xy + ndcOffset, 0.0, 1.0);
 }
