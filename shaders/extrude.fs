@@ -8,13 +8,13 @@ uniform float thickness;
 out vec4 finalColor;
 
 void main() {
-    finalColor = fragColor;
-    /*float halfWidth = (thickness * 0.5) + 1.0;
+    //finalColor = fragColor;
+    float halfWidth = (thickness * 0.5);
     float distFromCenter = abs(vSide) * halfWidth;
 
     // Smooth 1-pixel anti-aliased edge transition
-    float alpha = 1.0 - smoothstep((thickness * 0.5) - 0.5, (thickness * 0.5) + 0.5, distFromCenter);
+    float alpha = smoothstep(0.0, halfWidth, distFromCenter);
+    float beta = 0.6;
 
-    if (alpha <= 0.001) discard;
-    finalColor = vec4(fragColor.rgb, fragColor.a * alpha);*/
+    finalColor = vec4(fragColor.rgb, fragColor.a * (0.8 - pow(alpha, beta)));
 }

@@ -10,11 +10,13 @@
 // This function reads a vertex and fragment shader. It then compiles and configures them for later use
 // vs_path -> Vertex shader path (string)
 // fs_path -> Fragment shader path (string)
+// hot_reload -> Boolean decides whether to hot reload any changes made to vertex and fragment shaders. True for hot reload
 void orbit_load_renderer_shader(
     const char* vs_path,
     const char* fs_path,
     float resolution[2],
-    float thickness);
+    float thickness,
+    int hot_reload);
 
 void orbit_unload_renderer_shader();
 

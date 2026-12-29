@@ -1,11 +1,12 @@
 DONE:
     - Make camera width and height world space, not screen space.
     - Make the conversion between camera space and screen space.
-
+    - Orbit trajectory rendering, both elliptical and hyperbolical
 TO DO:
 
 (Rendering):
-    - Orbit trajectory rendering, both elliptical and hyperbolical
+    - Change orbit rendering from polar equation to dedicated ellipse equation,
+        so that the points don't get to sparse on the opposite side from the focus point
     - Planet mesh uv and texture
 
 (Physics):

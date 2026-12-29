@@ -153,7 +153,7 @@ int main() {
     // GENERATES THE PLANETS MESHES AND TERRAIN COLLISIONS
     //
     planets_generators[0] = (planet_generator) { // Mercury
-        .radius0 = 2240530,
+        .radius0 = 2390530,
         .radius1 = 2440530,
         .lods = {10000, 2000, 400, 20},
     };
@@ -174,13 +174,14 @@ int main() {
     };
 
     struct game_camera my_camera = camera_default();
+    float camera_max_speed = 1.0f;
 
     my_camera.origin_position = &planets_positions[2];
     my_camera.transform = (struct transform) {
         .local_position = {6378137, 0}
     };
     my_camera.zoom = 0.000002;
-    camera_set_target_zoom(&my_camera, 0.000002);
+    camera_set_target_zoom(&my_camera, my_camera.zoom);
     camera_update_dimensions(&my_camera, DEFAULT_WIN_WIDTH, DEFAULT_WIN_HEIGHT);
 
     // Generate earth's launch pad
@@ -190,7 +191,7 @@ int main() {
 
     InitWindow(DEFAULT_WIN_WIDTH, DEFAULT_WIN_HEIGHT, "SolarCorp 2.0");
     float resolution[2] = { screen_width, screen_height };
-    orbit_load_renderer_shader("./shaders/extrude.vs", "./shaders/extrude.fs", resolution, 2.0f);
+    orbit_load_renderer_shader("./shaders/extrude.vs", "./shaders/extrude.fs", resolution, 8.0f, 1);
     rlDisableBackfaceCulling();
 
     int debug_mode = 0;
@@ -199,7 +200,7 @@ int main() {
 
         for (int i = 0; i < 4; i++) {
             planets_orbit_elements[i] = om_orbit_update_elapsed_time(planets_orbits[i], planets_orbit_elements[i]);
-            planets_orbit_elements[i].time_since_periapsis += dt;
+            planets_orbit_elements[i].time_since_periapsis += dt * 0.0;
             planets_positions[i] = om_orbit_get_position(planets_orbits[i], planets_orbit_elements[i]);
         }
 
@@ -212,8 +213,10 @@ int main() {
 
         if (direction.x != 0.0f || direction.y != 0.0f) {
             direction = vec2d_normalized(direction);
-            my_camera.transform.local_position.x += direction.x / my_camera.zoom * dt;
-            my_camera.transform.local_position.y += direction.y / my_camera.zoom * dt;
+            float move_scale = (dt * camera_max_speed) / my_camera.zoom;
+            if (IsKeyDown(KEY_LEFT_SHIFT)) move_scale *= 0.15f;
+            my_camera.transform.local_position.x += direction.x * move_scale;
+            my_camera.transform.local_position.y += direction.y * move_scale;
         }
 
         if (my_camera.origin_position) {
@@ -255,8 +258,7 @@ int main() {
             angle2 = 0.0;
             angle3 = TWO_PI;
         } else {
-            camera_angular_aperture_from_point(
-                &my_camera, vec2d_negative(my_camera.transform.world_position), &angle2, &angle3);
+            camera_angular_aperture_from_point(&my_camera, vec2d_negative(my_camera.transform.world_position), &angle2, &angle3);
         }
 
         orbit_render(&planets_orbits[0], &my_camera, angle2, angle3, 100);

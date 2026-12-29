@@ -7,16 +7,13 @@ in vec4 vertexColor;      // from rlColor4ub
 uniform vec2 resolution;  // screen width & height in pixels
 uniform float thickness;  // thickness in pixels (e.g., 6.0)
 
-//const vec2 resolution = vec2(1200, 800);
-//const float thickness = 2.0f;
-
 out float vSide;
 out vec4 fragColor;
 
 void main() {
     // Can't pass negative numbers through rlColor4f, so gotta remap [0.0, 1.0] to [-1.0, 1.0] through this line
     vSide = vertexColor.z * 2.0 - 1.0;
-    fragColor = vec4(1.0, 0.0, 1.0, 1.0);
+    fragColor = vec4(1.0, 1.0, 1.0, 1.0);
 
     // Fallback to 16:9 and 6px if uniforms aren't set yet
     vec2 res = (resolution.x > 0.0 && resolution.y > 0.0) ? resolution : vec2(1280.0, 720.0);

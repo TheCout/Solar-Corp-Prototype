@@ -2,6 +2,8 @@
 #include "raylib.h"
 #include <rlgl.h>
 #include <stdlib.h>
+#include <string.h>
+
 
 typedef struct s_segment {
     Vector2 prev;
@@ -9,14 +11,39 @@ typedef struct s_segment {
     Vector2 next;
 } segment;
 
+
+static void copy_str(char *dst, size_t dst_size, const char *src) {
+    if (dst_size == 0) return;
+
+    size_t len = strlen(src);
+    if (len >= dst_size) {
+        len = dst_size - 1; // Truncate to fit '\0'
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+
 static inline void print_segment(const segment* seg) {
     TraceLog(LOG_INFO, "{\n\tPrev: {%.4f, %.4f}\n\tCurr: {%.4f, %.4f}\n\tNext: {%.4f, %.4f}\n}",
         seg->prev.x, seg->prev.y, seg->curr.x, seg->curr.y, seg->next.x, seg->next.y);
 }
 
+
+float screen_resolution[2];
+float drawing_thickness;
+
+char vertex_shader_path[255];
+char fragment_shader_path[255];
+
+long last_mod_time_vs;
+long last_mod_time_fs;
+int hot_reload = 0;
+
 Shader shader;
 int loc_resolution;
 int loc_thickness;
+
 
 static int generate_segments(Vector2* points, int point_count, segment** out_segments) {
     int segment_count = point_count * 2;
@@ -170,12 +197,22 @@ void orbit_load_renderer_shader(
     const char* vs_path,
     const char* fs_path,
     float resolution[2],
-    float thickness) {
+    float thickness,
+    int _hot_reload) {
+    screen_resolution[0] = resolution[0];
+    screen_resolution[1] = resolution[1];
+    drawing_thickness = thickness;
+
+    last_mod_time_vs = GetFileModTime(vs_path);
+    last_mod_time_fs = GetFileModTime(fs_path);
     shader = LoadShader(vs_path, fs_path);
     loc_resolution = GetShaderLocation(shader, "resolution");
     loc_thickness  = GetShaderLocation(shader, "thickness");
+    hot_reload = _hot_reload;
     SetShaderValue(shader, loc_resolution, resolution, SHADER_UNIFORM_VEC2);
     SetShaderValue(shader, loc_thickness, &thickness, SHADER_UNIFORM_FLOAT);
+    copy_str(vertex_shader_path, sizeof(vertex_shader_path), vs_path);
+    copy_str(fragment_shader_path, sizeof(fragment_shader_path), fs_path);
 }
 
 void orbit_unload_renderer_shader() {
@@ -208,21 +245,31 @@ void orbit_render(
     double angleb,
     int resolution) {
 
+    if (hot_reload == 1) {
+        long current_mod_time_vs = GetFileModTime(vertex_shader_path);
+        long current_mod_time_fs = GetFileModTime(fragment_shader_path);
+        if (current_mod_time_vs != last_mod_time_vs || current_mod_time_fs != last_mod_time_fs) {
+            Shader updated_shader = LoadShader(vertex_shader_path, fragment_shader_path);
+
+            if (IsShaderReady(updated_shader)) {
+                shader = updated_shader;
+                loc_resolution = GetShaderLocation(shader, "resolution");
+                loc_thickness  = GetShaderLocation(shader, "thickness");
+                SetShaderValue(shader, loc_resolution, screen_resolution, SHADER_UNIFORM_VEC2);
+                SetShaderValue(shader, loc_thickness, &drawing_thickness, SHADER_UNIFORM_FLOAT);
+                last_mod_time_vs = current_mod_time_vs;
+                last_mod_time_fs = current_mod_time_fs;
+            }
+        }
+    }
+
     vec2d double_precision_points[resolution];
     Vector2 points[resolution];
     int point_count = orbit_generate_points(orbit, anglea, angleb, resolution, double_precision_points);
 
-    if (IsKeyPressed(KEY_F4)) {
-        TraceLog(LOG_INFO, "Print orbit vertices");
-        TraceLog(LOG_INFO, "CAM SIZE: (%f, %f)", camera->width, camera->height);
-    }
     for (int i = 0; i < point_count; i++) {
         points[i].x = 2.f * (double_precision_points[i].x - camera->transform.world_position.x) / camera->width;
         points[i].y = 2.f * (double_precision_points[i].y - camera->transform.world_position.y) / camera->height;
-
-        if (IsKeyPressed(KEY_F4)) {
-            TraceLog(LOG_INFO, "%i Pos: {%.6f, %.6f}", i, points[i].x, points[i].y);
-        }
     }
 
     segment* segments = NULL;
